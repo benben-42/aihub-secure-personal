@@ -1,4 +1,4 @@
-name: Build Windows installer
+name: Windows installer
 on:
   workflow_dispatch:
 permissions:
@@ -6,31 +6,34 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: build-source
     steps:
       - uses: actions/checkout@v4
+      - name: Extract versioned source
+        working-directory: .
+        shell: pwsh
+        run: Expand-Archive -LiteralPath AIHUB-Secure-v0.1.1-source.zip -DestinationPath build-source
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
-      - name: Extract reviewed source
-        shell: pwsh
-        run: Expand-Archive -LiteralPath AIHUB-Secure-v0.1.0-source.zip -DestinationPath _build
-      - name: Install dependencies
-        working-directory: _build/AIHUB-Secure
-        run: npm ci
-      - name: Verify source
-        working-directory: _build/AIHUB-Secure
-        run: npm run check && npm test
-      - name: Build Windows setup
-        working-directory: _build/AIHUB-Secure
-        run: npm run dist:win
-      - name: Generate checksum
-        working-directory: _build/AIHUB-Secure
+          node-version: '22'
+      - name: Install official NSIS compiler
         shell: pwsh
         run: |
-          Get-ChildItem dist/*.exe | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" | Out-File -Append dist/SHA256SUMS.txt -Encoding ascii }
+          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress }
+          if (-not (Test-Path $nsis)) { throw 'NSIS compiler not found' }
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run dist:win
+      - name: SHA-256
+        shell: pwsh
+        run: Get-ChildItem dist/AIHUB-Secure-Setup-*.exe | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" | Out-File -Append dist/SHA256SUMS.txt -Encoding ascii }
       - uses: actions/upload-artifact@v4
         with:
           name: AIHUB-Secure-Windows-x64
           path: |
-            _build/AIHUB-Secure/dist/*.exe
-            _build/AIHUB-Secure/dist/SHA256SUMS.txt
+            build-source/dist/AIHUB-Secure-Setup-*.exe
+            build-source/dist/SHA256SUMS.txt
