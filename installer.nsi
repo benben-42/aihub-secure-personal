@@ -6,7 +6,7 @@ Unicode True
 
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\AIHUBSecurePersonal"
 Name "AIHUB Secure"
-OutFile "dist/AIHUB-Secure-Setup-0.1.2-x64.exe"
+OutFile "dist\AIHUB-Secure-Setup-0.1.2-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\AIHUB-Secure"
 ; NSIS honors a final /D=... override before this fallback.
 InstallDirRegKey HKCU "${REGKEY}" "InstallLocation"
@@ -42,7 +42,7 @@ Var PreviousVersion
     Abort
   ${EndIf}
 !macroend
-!include "dist/install-manifest.nsh"
+!include "install-manifest.generated.nsh"
 
 !define MUI_ABORTWARNING
 !insertmacro MUI_PAGE_WELCOME
@@ -196,7 +196,7 @@ Section "Install"
   ClearErrors
   SetOutPath "$INSTDIR"
   IfErrors install_failed
-  File /r "dist/win-unpacked\*.*"
+  File /r "dist\win-unpacked\*.*"
   IfErrors install_failed
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors install_failed

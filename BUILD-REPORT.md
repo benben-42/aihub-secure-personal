@@ -10,3 +10,6 @@
 - 7-Zip 完整性测试通过，提取的 app.asar 与打包阶段 SHA-256 完全一致（3c9cebaa1df7c657633eba49d11200cfe94e678fd63983c244ff2cb7526ae801），源码内容一致，package.json 版本为 0.1.2。
 - 最终 Windows x64 应用安装程序：158,146,641 字节；SHA-256：`02430186084fc3f8dbfd7d73178f20ec07f49042d6b376df9d77b0eceff6cce2`。
 - 安装器无商业代码签名；核对发布页 SHA-256 并保留系统防护，不保证绝对安全。
+
+## Windows CI 构建路径修订
+首次 Windows Actions 构建已经通过 12 项 Node 测试和 Electron x64 目录打包，但 NSIS 3.13 在相对路径 include 查找报错而未进入实际安装测试。修订版将编译期清单写到 installer.nsi 旁边、使用固定编译目录，强制 UTF-8，并使用 Windows 风格本地文件路径；不修改安装器运行期逻辑，也不替换原已校验发布 EXE 的 SHA-256。新增独立 Windows published EXE smoke 工作流，通过公开版本下载地址校验原 EXE 固定哈希后执行实际安装测试。是否通过以 Windows Actions 最新结果为准。

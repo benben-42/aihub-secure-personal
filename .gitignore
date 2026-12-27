@@ -6,3 +6,5 @@ dist/
 *.db
 tasks.json
 .env*
+
+install-manifest.generated.nsh
