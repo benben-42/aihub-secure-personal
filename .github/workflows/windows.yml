@@ -32,7 +32,7 @@ jobs:
         shell: pwsh
         run: |
           $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
-          & $nsis tests/install-paths.nsi
+          & $nsis /NOCD /INPUTCHARSET UTF8 'tests\install-paths.nsi'
           if ($LASTEXITCODE -ne 0) { throw 'Path harness compilation failed' }
           $check = Start-Process -FilePath (Join-Path (Get-Location) 'dist\AIHUB-Secure-PathCheck.exe') -PassThru -Wait
           if ($check.ExitCode -ne 0) { throw "Path regression harness failed, case exit code: $($check.ExitCode)" }

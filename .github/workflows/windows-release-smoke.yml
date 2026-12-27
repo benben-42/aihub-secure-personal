@@ -1,0 +1,48 @@
+name: Windows published EXE smoke v0.1.2
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: build-source
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract versioned source and test fixtures
+        working-directory: .
+        shell: pwsh
+        run: Expand-Archive -LiteralPath AIHUB-Secure-v0.1.2-source.zip -DestinationPath build-source
+      - name: Download exact v0.1.2 published installer and check SHA-256
+        shell: pwsh
+        run: |
+          New-Item -Path dist -ItemType Directory -Force | Out-Null
+          $path = Join-Path (Get-Location) 'dist\AIHUB-Secure-Setup-0.1.2-x64.exe'
+          $url = 'https://github.com/benben-42/aihub-secure-personal/releases/download/v0.1.2/AIHUB-Secure-Setup-0.1.2-x64.exe'
+          & curl.exe --fail --location --retry 2 --output $path $url
+          if ($LASTEXITCODE -ne 0) { throw 'Published installer download failed; the release must be public.' }
+          $expected = '02430186084fc3f8dbfd7d73178f20ec07f49042d6b376df9d77b0eceff6cce2'
+          $actual = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "Published installer SHA-256 mismatch: $actual" }
+          Write-Host "Verified published installer SHA-256: $actual"
+      - name: Run actual Windows smoke against exact published EXE
+        shell: pwsh
+        run: ./tests/windows-installer-smoke.ps1 -Installer 'dist\AIHUB-Secure-Setup-0.1.2-x64.exe'
+      - name: Install official NSIS compiler for pure-path harness
+        if: always()
+        shell: pwsh
+        run: |
+          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress }
+          if (-not (Test-Path $nsis)) { throw 'NSIS compiler not found' }
+      - name: Run exact Win32 path regression harness
+        if: always()
+        shell: pwsh
+        run: |
+          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          & $nsis /NOCD /INPUTCHARSET UTF8 'tests\install-paths.nsi'
+          if ($LASTEXITCODE -ne 0) { throw 'Path harness compilation failed' }
+          $check = Start-Process -FilePath (Join-Path (Get-Location) 'dist\AIHUB-Secure-PathCheck.exe') -PassThru -Wait
+          if ($check.ExitCode -ne 0) { throw "Path regression harness failed, case exit code: $($check.ExitCode)" }
