@@ -19,3 +19,8 @@
 - 在 Windows CI 或隔离 Windows 测试账号中运行 GitHub Actions 的 Windows installer workflow。它编译执行使用同一个路径函数的 tests/install-paths.nsi（验证空格、中文、新父目录、嵌套路径、驱动器根目录拒绝），再实际执行 tests/windows-installer-smoke.ps1。脚本仅在全新、无真实账号和任务数据的 Windows 环境使用。
 - 特别复测 `D:\Program Files\AIHUB-Secure` 及 D 盘新建多级目录；无需预先创建父目录。D 盘须为本地固定磁盘，安装目录不可包含无关文件，仍拒绝驱动器根、重解析点或应用数据路径。
 - 确认 v0.1.0/v0.1.1 原路径可保留并正常升级，旧版登录数据存储方式不变。
+
+## v0.1.3 Windows 回归
+- 使用共享原生 Win32 路径与目录属性函数的诊断测试，逐条记录原路径、规范化路径和拒绝原因；确认正常既有父目录、缺失多级父目录、正常已有 exe 和不存在文件通过，文件与目录冲突拒绝。
+- Windows CI 实际安装、同路径重新安装、拒绝含无关文件的目标目录、卸载保留无关文件和 Roaming 应用数据，另测迁移常用的预创建空目录。
+- 若 Windows CI 实际运行未通过，不应对外宣称安装器已修复或推荐使用该版本。

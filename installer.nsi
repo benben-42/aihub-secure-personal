@@ -3,10 +3,11 @@ Unicode True
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
 !include "installer-path.nsh"
+!include "installer-filesystem.nsh"
 
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\AIHUBSecurePersonal"
 Name "AIHUB Secure"
-OutFile "dist\AIHUB-Secure-Setup-0.1.2-x64.exe"
+OutFile "dist\AIHUB-Secure-Setup-0.1.3-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\AIHUB-Secure"
 ; NSIS honors a final /D=... override before this fallback.
 InstallDirRegKey HKCU "${REGKEY}" "InstallLocation"
@@ -15,29 +16,49 @@ SetCompressor zlib
 SetOverwrite on
 ShowInstDetails show
 ShowUninstDetails show
-VIProductVersion "0.1.2.0"
+VIProductVersion "0.1.3.0"
 VIAddVersionKey /LANG=2052 "ProductName" "AIHUB Secure"
 VIAddVersionKey /LANG=2052 "CompanyName" "AIHUB Secure"
 VIAddVersionKey /LANG=2052 "FileDescription" "AIHUB Secure Installer"
-VIAddVersionKey /LANG=2052 "FileVersion" "0.1.2"
-VIAddVersionKey /LANG=2052 "ProductVersion" "0.1.2"
+VIAddVersionKey /LANG=2052 "FileVersion" "0.1.3"
+VIAddVersionKey /LANG=2052 "ProductVersion" "0.1.3"
 VIAddVersionKey /LANG=2052 "LegalCopyright" "MIT"
 
 Var CheckPath
 Var CheckError
 Var PreviousDir
 Var PreviousVersion
+Var CandidatePath
+Var CanonicalPath
+Var DiagEnabled
+Var DiagHandle
+Var InstallStage
 
+; Diagnostic output is local and opt-in only. In production it is off.
+!macro LogDiagnostic message
+  ReadEnvStr $DiagEnabled "AIHUB_INSTALL_DIAGNOSTICS"
+  ${If} $DiagEnabled == "1"
+    ClearErrors
+    FileOpen $DiagHandle "$TEMP\AIHUB-Secure-0.1.3-diagnostic.log" a
+    ${IfNot} ${Errors}
+      FileSeek $DiagHandle 0 END
+      FileWrite $DiagHandle "${message}$\r$\n"
+      FileClose $DiagHandle
+    ${EndIf}
+  ${EndIf}
+!macroend
 !macro AbortIfCheckError
   ${If} $CheckError != ""
-    SetErrorLevel 1
+    !insertmacro LogDiagnostic "Validation refused: $CheckError | selected=$INSTDIR"
+    SetErrorLevel 41
     MessageBox MB_OK|MB_ICONSTOP "$CheckError" /SD IDOK
     Abort
   ${EndIf}
 !macroend
 !macro AbortDeleteFailed
   ${If} ${Errors}
-    SetErrorLevel 1
+    !insertmacro LogDiagnostic "Uninstall failed while removing a bundled file. path=$INSTDIR"
+    SetErrorLevel 42
     MessageBox MB_OK|MB_ICONSTOP "Could not remove all application files. Close AIHUB Secure and retry uninstall." /SD IDOK
     Abort
   ${EndIf}
@@ -57,49 +78,15 @@ Var PreviousVersion
 !macro CommonFunctions prefix
 ; Do not write through symlinks/junctions/reparse points or file/directory collisions.
 ; An absent path is allowed; other filesystem errors are not.
-Function ${prefix}CheckDir
-  StrCpy $CheckError ""
-  StrCpy $R0 "$CheckPath"
-  System::Call 'kernel32::GetFileAttributesW(w R0) i .r0 ?e'
-  Pop $1
-  ${If} $0 == -1
-    ${If} $1 != 2
-    ${AndIf} $1 != 3
-      StrCpy $CheckError "Cannot safely access directory: $CheckPath"
-    ${EndIf}
-    Return
-  ${EndIf}
-  IntOp $1 $0 & 0x410
-  ${If} $1 != 0x10
-    StrCpy $CheckError "Not a normal directory (junction, link, or file): $CheckPath"
-  ${EndIf}
-FunctionEnd
-
-Function ${prefix}CheckFile
-  StrCpy $CheckError ""
-  StrCpy $R0 "$CheckPath"
-  System::Call 'kernel32::GetFileAttributesW(w R0) i .r0 ?e'
-  Pop $1
-  ${If} $0 == -1
-    ${If} $1 != 2
-    ${AndIf} $1 != 3
-      StrCpy $CheckError "Cannot safely access file: $CheckPath"
-    ${EndIf}
-    Return
-  ${EndIf}
-  IntOp $1 $0 & 0x410
-  ${If} $1 != 0
-    StrCpy $CheckError "Not a normal file (junction, link, or directory): $CheckPath"
-  ${EndIf}
-FunctionEnd
-
 Function ${prefix}ValidateRoot
   ; Resolve a potentially not-yet-created folder without doing filesystem lookup.
+  StrCpy $CandidatePath "$INSTDIR"
   Call ${prefix}CanonicalizeInstallPath
   !insertmacro AbortIfCheckError
+  StrCpy $INSTDIR "$CanonicalPath"
   StrCpy $0 "$INSTDIR" 3
   System::Call 'kernel32::GetDriveTypeW(w r0) i .r1'
-  ${If} $1 != 3
+  ${If} $1 <> 3
     StrCpy $CheckError "Choose a local fixed disk."
     !insertmacro AbortIfCheckError
   ${EndIf}
@@ -137,6 +124,8 @@ FunctionEnd
 !macroend
 !insertmacro DefineCanonicalInstallPath ""
 !insertmacro DefineCanonicalInstallPath "un."
+!insertmacro DefineCheckFilesystem ""
+!insertmacro DefineCheckFilesystem "un."
 !insertmacro CommonFunctions ""
 !insertmacro CommonFunctions "un."
 
@@ -167,7 +156,7 @@ Function ValidateTarget
   ; or another install in it may be overwritten.
   StrCpy $R0 "$INSTDIR"
   System::Call 'kernel32::GetFileAttributesW(w R0) i .r0'
-  ${If} $0 == -1
+  ${If} $0 = -1
     Return
   ${EndIf}
   ClearErrors
@@ -194,23 +183,29 @@ Section "Install"
   ; Also validate here: silent mode skips the directory page entirely.
   Call ValidateTarget
   ClearErrors
+  StrCpy $InstallStage "create directory"
   SetOutPath "$INSTDIR"
   IfErrors install_failed
+  StrCpy $InstallStage "extract payload"
   File /r "dist\win-unpacked\*.*"
   IfErrors install_failed
+  StrCpy $InstallStage "write uninstaller"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors install_failed
+  StrCpy $InstallStage "create marker"
   FileOpen $0 "$INSTDIR\aihub-install.marker" w
   IfErrors install_failed
-  FileWrite $0 "AIHUB Secure Personal 0.1.2$\r$\n"
+  FileWrite $0 "AIHUB Secure Personal 0.1.3$\r$\n"
   FileClose $0
   IfErrors install_failed
+  StrCpy $InstallStage "create shortcuts"
   CreateDirectory "$SMPROGRAMS\AIHUB Secure"
   CreateShortcut "$SMPROGRAMS\AIHUB Secure\AIHUB Secure.lnk" "$INSTDIR\AIHUB Secure.exe"
   CreateShortcut "$DESKTOP\AIHUB Secure.lnk" "$INSTDIR\AIHUB Secure.exe"
   IfErrors install_failed
+  StrCpy $InstallStage "update registry"
   WriteRegStr HKCU "${REGKEY}" "DisplayName" "AIHUB Secure"
-  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "0.1.2"
+  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "0.1.3"
   WriteRegStr HKCU "${REGKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${REGKEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegStr HKCU "${REGKEY}" "InstallLocation" "$INSTDIR"
@@ -223,7 +218,8 @@ Section "Install"
   SetErrorLevel 0
   Goto install_done
 install_failed:
-  SetErrorLevel 1
+  !insertmacro LogDiagnostic "Install failed: stage=$InstallStage | selected=$INSTDIR"
+  SetErrorLevel 50
   MessageBox MB_OK|MB_ICONSTOP "Installation did not complete. Close AIHUB Secure, check folder access and try again. No application data was intentionally deleted." /SD IDOK
   Abort
 install_done:

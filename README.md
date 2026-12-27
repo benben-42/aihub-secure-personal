@@ -1,4 +1,4 @@
-# AIHUB Secure · 奔奔自用版 v0.1.2
+# AIHUB Secure · 奔奔自用版 v0.1.3
 
 基于 [WakeCC/AIHUB v1.2.2](https://github.com/WakeCC/AIHUB/tree/v1.2.2) 的多账号工作台理念，重新实现了更小的安全核心。原项目 MIT 许可见 LICENSE；不是原版的逐文件兼容补丁，不迁移其数据库、Cookie 或代理配置。
 
@@ -10,7 +10,7 @@
 - 可选本地 MCP：默认关闭，手动启用后只读账号窗口状态及任务摘要。每次启动产生临时 Token，不持久化；关闭后失效。无需配置则不要打开。
 
 ## Windows
-如果发布包存在，下载 AIHUB-Secure-Setup-0.1.2-x64.exe，校对 SHA-256。该自用安装包未购买商业代码签名证书，因此不能把实际签名或安装器运行情况当作已验证。不要关闭系统安全防护；先检查来源、校验值并在隔离环境安装。
+如果发布包存在，下载 AIHUB-Secure-Setup-0.1.3-x64.exe，校对 SHA-256。该自用安装包未购买商业代码签名证书，因此不能把实际签名或安装器运行情况当作已验证。不要关闭系统安全防护；先检查来源、校验值并在隔离环境安装。
 安装时会出现安装目录选择页，默认显示原安装目录；全新安装可以选择其他本地固定磁盘上的空目录，例如 `D:\AIHUB-Secure` 或 `D:\Program Files\AIHUB-Secure`；目标父目录和安装文件夹都可以尚未创建。安装器不会搬迁或删除旧 C 盘程序，也不会删除用户数据。已安装的用户如需同时迁移程序和登录会话/任务，请先关闭应用，再使用经审核的迁移脚本；不要单独复制 v0.1.0 的旧卸载器。
 
 如果只下载源码：安装受支持的 Node.js 22 或以上和官方 NSIS（Windows 上 makensis.exe 通常位于 Program Files (x86)\NSIS），PowerShell 进入解压后的目录，依次：
@@ -41,4 +41,4 @@ npm run dist:win
 ## 构建器说明
 `npm run dist:win` 先以 electron-builder 的 Windows --dir 模式构建，再调用 `npm run build:installer`（由 scripts/build-installer.cjs 从打包后的文件清单生成卸载清单并运行根目录 installer.nsi）。GitHub Actions 使用同一入口；Windows 需安装官方 NSIS，若不在默认位置或 PATH，设置 NSIS_MAKENSIS 为其完整路径。Linux 交叉构建也可提供可信的 makensis 及 NSISDIR 路径。在一般情况下不需要管理员权限。安装器支持自选安装目录，记忆注册表中的当前安装位置；目录必须是本地固定盘下的专用空目录或验证通过的现有 AIHUB Secure 安装。程序安装目录不能覆盖应用数据，不能是链接或重解析点。新路径安装不删除旧 C 盘程序和登录会话、任务数据。卸载器仅删除经过验证的已打包程序文件及生成的快捷方式、安装记录；不递归删除用户选择的文件夹、不清理数据目录。
 
-注意：v0.1.0 是旧版安装器，原本缺少选择目录页；不要将其卸载器单独移到 D 盘运行。v0.1.1 的安装器会把部分尚未存在的路径误判成驱动器根目录，已在 v0.1.2 修复。新版在 Linux 交叉构建并核验文件，不代表已完成 Windows 实机验收，详见 BUILD-REPORT.md 和 SECURITY-TEST.md。
+注意：v0.1.0 是旧版安装器，原本缺少选择目录页；不要将其卸载器单独移到 D 盘运行。v0.1.1 的安装器会把部分尚未存在的路径误判成驱动器根目录，v0.1.2 的原生路径 API 已修复该问题，但仍存在目录属性数值错误，导致 Windows 实装测试失败。请勿使用 v0.1.2 安装或迁移。v0.1.3 源码修复此问题，以实际 Windows CI 验收结果为准，详见 BUILD-REPORT.md 和 SECURITY-TEST.md。
