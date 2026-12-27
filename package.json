@@ -1,6 +1,6 @@
 {
   "name": "aihub-secure-personal",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "AIHUB 安全增强版：独立会话、任务台账与人工确认",
   "license": "MIT",

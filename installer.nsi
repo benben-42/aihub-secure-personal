@@ -2,10 +2,11 @@ Unicode True
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
+!include "installer-path.nsh"
 
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\AIHUBSecurePersonal"
 Name "AIHUB Secure"
-OutFile "dist/AIHUB-Secure-Setup-0.1.1-x64.exe"
+OutFile "dist/AIHUB-Secure-Setup-0.1.2-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\AIHUB-Secure"
 ; NSIS honors a final /D=... override before this fallback.
 InstallDirRegKey HKCU "${REGKEY}" "InstallLocation"
@@ -14,12 +15,12 @@ SetCompressor zlib
 SetOverwrite on
 ShowInstDetails show
 ShowUninstDetails show
-VIProductVersion "0.1.1.0"
+VIProductVersion "0.1.2.0"
 VIAddVersionKey /LANG=2052 "ProductName" "AIHUB Secure"
 VIAddVersionKey /LANG=2052 "CompanyName" "AIHUB Secure"
 VIAddVersionKey /LANG=2052 "FileDescription" "AIHUB Secure Installer"
-VIAddVersionKey /LANG=2052 "FileVersion" "0.1.1"
-VIAddVersionKey /LANG=2052 "ProductVersion" "0.1.1"
+VIAddVersionKey /LANG=2052 "FileVersion" "0.1.2"
+VIAddVersionKey /LANG=2052 "ProductVersion" "0.1.2"
 VIAddVersionKey /LANG=2052 "LegalCopyright" "MIT"
 
 Var CheckPath
@@ -58,7 +59,8 @@ Var PreviousVersion
 ; An absent path is allowed; other filesystem errors are not.
 Function ${prefix}CheckDir
   StrCpy $CheckError ""
-  System::Call 'kernel32::GetFileAttributesW(w "$CheckPath") i .r0 ?e'
+  StrCpy $R0 "$CheckPath"
+  System::Call 'kernel32::GetFileAttributesW(w R0) i .r0 ?e'
   Pop $1
   ${If} $0 == -1
     ${If} $1 != 2
@@ -75,7 +77,8 @@ FunctionEnd
 
 Function ${prefix}CheckFile
   StrCpy $CheckError ""
-  System::Call 'kernel32::GetFileAttributesW(w "$CheckPath") i .r0 ?e'
+  StrCpy $R0 "$CheckPath"
+  System::Call 'kernel32::GetFileAttributesW(w R0) i .r0 ?e'
   Pop $1
   ${If} $0 == -1
     ${If} $1 != 2
@@ -91,20 +94,9 @@ Function ${prefix}CheckFile
 FunctionEnd
 
 Function ${prefix}ValidateRoot
-  ; Require one dedicated subdirectory on a local fixed disk.
-  StrCpy $0 $INSTDIR 1 1
-  StrCpy $1 $INSTDIR 1 2
-  ${If} $0 != ":"
-  ${OrIf} $1 != "\"
-    StrCpy $CheckError "Choose an absolute path on a local disk, e.g. D:\AIHUB-Secure."
-    !insertmacro AbortIfCheckError
-  ${EndIf}
-  GetFullPathName $INSTDIR "$INSTDIR"
-  StrLen $0 "$INSTDIR"
-  ${If} $0 < 4
-    StrCpy $CheckError "Do not install to a drive root. Choose a dedicated subfolder."
-    !insertmacro AbortIfCheckError
-  ${EndIf}
+  ; Resolve a potentially not-yet-created folder without doing filesystem lookup.
+  Call ${prefix}CanonicalizeInstallPath
+  !insertmacro AbortIfCheckError
   StrCpy $0 "$INSTDIR" 3
   System::Call 'kernel32::GetDriveTypeW(w r0) i .r1'
   ${If} $1 != 3
@@ -132,11 +124,19 @@ Function ${prefix}ValidateRoot
   ${Do}
     Call ${prefix}CheckDir
     !insertmacro AbortIfCheckError
-    ${GetParent} "$CheckPath" $CheckPath
-    StrLen $0 "$CheckPath"
+    StrLen $2 "$CheckPath"
+    ${GetParent} "$CheckPath" $1
+    StrLen $0 "$1"
+    ${If} $0 >= $2
+      StrCpy $CheckError "Cannot safely determine the parent installation directory."
+      !insertmacro AbortIfCheckError
+    ${EndIf}
+    StrCpy $CheckPath "$1"
   ${LoopWhile} $0 > 3
 FunctionEnd
 !macroend
+!insertmacro DefineCanonicalInstallPath ""
+!insertmacro DefineCanonicalInstallPath "un."
 !insertmacro CommonFunctions ""
 !insertmacro CommonFunctions "un."
 
@@ -165,7 +165,8 @@ Function ValidateTarget
   ${EndIf}
   ; A new directory or an existing empty directory is safe. No unrelated files
   ; or another install in it may be overwritten.
-  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR") i .r0'
+  StrCpy $R0 "$INSTDIR"
+  System::Call 'kernel32::GetFileAttributesW(w R0) i .r0'
   ${If} $0 == -1
     Return
   ${EndIf}
@@ -201,7 +202,7 @@ Section "Install"
   IfErrors install_failed
   FileOpen $0 "$INSTDIR\aihub-install.marker" w
   IfErrors install_failed
-  FileWrite $0 "AIHUB Secure Personal 0.1.1$\r$\n"
+  FileWrite $0 "AIHUB Secure Personal 0.1.2$\r$\n"
   FileClose $0
   IfErrors install_failed
   CreateDirectory "$SMPROGRAMS\AIHUB Secure"
@@ -209,7 +210,7 @@ Section "Install"
   CreateShortcut "$DESKTOP\AIHUB Secure.lnk" "$INSTDIR\AIHUB Secure.exe"
   IfErrors install_failed
   WriteRegStr HKCU "${REGKEY}" "DisplayName" "AIHUB Secure"
-  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "0.1.1"
+  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "0.1.2"
   WriteRegStr HKCU "${REGKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${REGKEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegStr HKCU "${REGKEY}" "InstallLocation" "$INSTDIR"
