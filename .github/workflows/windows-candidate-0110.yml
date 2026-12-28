@@ -1,0 +1,127 @@
+name: Windows v0.1.11 candidate acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/windows-candidate-0110.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: build-source
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract versioned source
+        working-directory: .
+        shell: pwsh
+        run: Expand-Archive -LiteralPath AIHUB-Secure-v0.1.11-candidate-source.zip -DestinationPath build-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install official NSIS compiler
+        shell: pwsh
+        run: |
+          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress }
+          if (-not (Test-Path $nsis)) { throw 'NSIS compiler not found' }
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run dist:win
+      - name: Run exact Win32 path regression harness
+        shell: pwsh
+        run: |
+          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          & $nsis /NOCD /INPUTCHARSET UTF8 'tests\install-paths.nsi'
+          if ($LASTEXITCODE -ne 0) { throw 'Path harness compilation failed' }
+          $check = Start-Process -FilePath (Join-Path (Get-Location) 'dist\AIHUB-Secure-PathCheck.exe') -PassThru -Wait
+          Get-Content -LiteralPath 'dist\AIHUB-Secure-PathCheck.log' -Encoding Unicode | ForEach-Object { Write-Host $_ }
+          if ($check.ExitCode -ne 0) { throw "Path regression harness failed, case exit code: $($check.ExitCode)" }
+      - name: Run installer and actual installed Electron functional smoke
+        if: always()
+        timeout-minutes: 15
+        shell: pwsh
+        run: ./tests/windows-installer-smoke.ps1 -Installer 'dist/AIHUB-Secure-Setup-0.1.11-x64.exe' -TestElectron
+      - name: Upload synthetic functional evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AIHUB-Secure-Functional-Smoke-Evidence
+          path: |
+            build-source/dist/functional-smoke/
+            build-source/dist/AIHUB-Secure-PathCheck.log
+          if-no-files-found: warn
+      - name: SHA-256
+        shell: pwsh
+        run: Get-ChildItem dist/AIHUB-Secure-Setup-*.exe | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" | Out-File -Append dist/SHA256SUMS.txt -Encoding ascii }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AIHUB-Secure-Windows-x64
+          path: |
+            build-source/dist/AIHUB-Secure-Setup-*.exe
+            build-source/dist/SHA256SUMS.txt
+  update-ui:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 14
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build isolated prior candidate for actual cross-version update
+        shell: pwsh
+        run: |
+          $base='AIHUB-Secure-v0.1.10-r3-candidate-source.zip'
+          if ((Get-FileHash -LiteralPath $base -Algorithm SHA256).Hash.ToLower() -ne '8128869525bfbcc9efa18e4a918e2897a531547292bba89d1a9d881e94c28c28') {throw 'prior source digest mismatch'}
+          Expand-Archive -LiteralPath $base -DestinationPath prior-source
+          $nsis=Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress }
+          if (-not (Test-Path $nsis)) { throw 'NSIS compiler not found' }
+          Push-Location prior-source
+          npm ci
+          if ($LASTEXITCODE -ne 0) {throw 'Prior npm ci failed'}
+          npm run dist:win
+          if ($LASTEXITCODE -ne 0) {throw 'Prior installer build failed'}
+          Pop-Location
+          New-Item -ItemType Directory -Path prior-artifact | Out-Null
+          Copy-Item -LiteralPath prior-source/dist/AIHUB-Secure-Setup-0.1.10-x64.exe -Destination prior-artifact
+          Get-ChildItem prior-artifact/AIHUB-Secure-Setup-*.exe | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" | Out-File -Append prior-artifact/SHA256SUMS.txt -Encoding ascii }
+      - uses: actions/download-artifact@v4
+        with:
+          name: AIHUB-Secure-Windows-x64
+          path: next-artifact
+      - name: Extract exact candidate test source
+        shell: pwsh
+        run: Expand-Archive -LiteralPath AIHUB-Secure-v0.1.11-candidate-source.zip -DestinationPath build-source
+      - name: Install test dependencies
+        working-directory: build-source
+        run: npm ci
+      - name: Installed updater button, verified payload, restart and persistent data
+        shell: pwsh
+        working-directory: build-source
+        run: |
+          $ErrorActionPreference='Stop'
+          $dataRoot=Join-Path $env:APPDATA 'AIHUB-Secure-Personal'
+          $reg='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AIHUBSecurePersonal'
+          if ((Test-Path -LiteralPath $dataRoot) -or (Test-Path -LiteralPath $reg)) {throw 'Existing app data found; abort disposable test'}
+          $dest=Join-Path $env:RUNNER_TEMP ('AIHUB UI Update Smoke ' + [guid]::NewGuid().ToString('N')+'\AIHUB-Secure')
+          $root=Split-Path (Get-Location)
+          $old=Join-Path $root 'prior-artifact\AIHUB-Secure-Setup-0.1.10-x64.exe'
+          $new=Join-Path $root 'next-artifact\AIHUB-Secure-Setup-0.1.11-x64.exe'
+          foreach ($f in @($old,$new)) {
+            $expected=((Get-Content -LiteralPath (Join-Path (Split-Path $f) 'SHA256SUMS.txt')) -split '\s+')[0]
+            if ((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLower() -ne $expected) {throw 'candidate digest mismatch'}
+          }
+          $p=Start-Process -FilePath $old -ArgumentList "/S /D=$dest" -PassThru -Wait
+          if ($p.ExitCode -ne 0) {throw "Initial install failed: $($p.ExitCode)"}
+          node tests/windows-update-ui-smoke.cjs (Join-Path $dest 'AIHUB Secure.exe') $new
+          if ($LASTEXITCODE -ne 0) {throw 'Actual UI update test failed'}
+          $r=Get-ItemProperty -LiteralPath $reg
+          if ($r.DisplayVersion -ne '0.1.11' -or $r.InstallLocation -ne $dest) {throw 'Registry version or install path not updated'}
