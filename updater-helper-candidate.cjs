@@ -1,11 +1,13 @@
 'use strict';
 const fs=require('node:fs/promises');
-const {createWriteStream,openSync,closeSync}=require('node:fs');
+const {createWriteStream}=require('node:fs');
 const {createHash}=require('node:crypto');
 const {Readable,Transform}=require('node:stream');
 const {pipeline}=require('node:stream/promises');
 const path=require('node:path');
-const {spawn}=require('node:child_process');
+const {execFile}=require('node:child_process');
+const {promisify}=require('node:util');
+const run=promisify(execFile);
 const REPO='benben-42/aihub-secure-personal';
 const API='https://api.github.com/repos/'+REPO+'/releases?per_page=30';
 const MAX=300*1024*1024;
@@ -61,11 +63,15 @@ function upgradeScript({file,dir,sha256,exe,pid,logPath,readyPath}){
   '$target = Split-Path -Parent $exe',
   '$logPath = '+psQuote(logPath||path.join(dir,'update.log')),
   '$readyPath = '+psQuote(readyPath||path.join(dir,'ready')),
+  "$commitPath = Join-Path $tempDir 'apply-approved'",
   'function Log([string]$message) { Add-Content -LiteralPath $logPath -Value ((Get-Date -Format o) + " " + $message) -Encoding UTF8 }',
   'try {',
   '  Log "helper started"',
   '  if ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLower() -ne $expected) { throw "SHA-256 mismatch" }',
   '  Set-Content -LiteralPath $readyPath -Value "verified" -Encoding ASCII',
+  '  $approveDeadline = (Get-Date).AddSeconds(30)',
+  '  while (!(Test-Path -LiteralPath $commitPath) -and (Get-Date) -lt $approveDeadline) { Start-Sleep -Milliseconds 250 }',
+  '  if (!(Test-Path -LiteralPath $commitPath)) { Log "handoff not confirmed; no installation"; exit 2 }',
   '  Wait-Process -Id '+Number(pid)+' -Timeout 60 -ErrorAction SilentlyContinue',
   '  if (Get-Process -Id '+Number(pid)+' -ErrorAction SilentlyContinue) { throw "AIHUB has not exited." }',
   '  if ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLower() -ne $expected) { throw "SHA-256 mismatch" }',
@@ -79,7 +85,7 @@ function upgradeScript({file,dir,sha256,exe,pid,logPath,readyPath}){
   '  if ($p.ExitCode -ne 0) { throw ("Installer exit code " + $p.ExitCode) }',
   '  Start-Process -FilePath $exe -WorkingDirectory $target',
   '  Log "update complete"',
-  '  Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $readyPath -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $tempDir -Force -ErrorAction SilentlyContinue',
+  '  Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $readyPath -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $commitPath -Force -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $tempDir -Force -ErrorAction SilentlyContinue',
   '} catch {',
   '  Log ("update error: " + $_.Exception.Message)',
   '  Add-Type -AssemblyName System.Windows.Forms',
@@ -93,14 +99,20 @@ async function launchUpgrade(args){
  const readyPath=path.join(args.dir,'ready');const logPath=args.logPath||path.join(args.dir,'update.log');
  const script=upgradeScript({...args,readyPath,logPath});
  const shell=path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
- const fd=openSync(logPath+'.process.log','a');let child;
- try{child=spawn(shell,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{cwd:args.dir,detached:true,windowsHide:true,stdio:['ignore',fd,fd]});}finally{closeSync(fd);}
- await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject);});
- // Spawn is not success: require a verified handoff from the helper before
- // the running app exits; a broken PowerShell startup must leave it usable.
+ const encode=text=>Buffer.from(text,'utf16le').toString('base64');
+ // Windows owns detachment via Start-Process. The short bootstrap captures
+ // diagnostics, while the verified child waits for the original app to exit.
+ const bootstrap=[
+  '$ErrorActionPreference = "Stop"',
+  '$p = Start-Process -FilePath '+psQuote(shell)+' -ArgumentList '+psQuote('-NoProfile -NonInteractive -EncodedCommand '+encode(script))+' -WorkingDirectory '+psQuote(args.dir)+' -WindowStyle Hidden -RedirectStandardOutput '+psQuote(logPath+'.process.log')+' -RedirectStandardError '+psQuote(logPath+'.process-error.log')+' -PassThru',
+  'Write-Output ("AIHUB_HELPER_PID=" + $p.Id)'
+ ].join('\r\n');
+ let result;try{result=await run(shell,['-NoProfile','-NonInteractive','-EncodedCommand',encode(bootstrap)],{cwd:args.dir,windowsHide:true,timeout:25000,maxBuffer:128*1024});}catch(e){await fs.appendFile(logPath+'.bootstrap.log',String(e.stderr||e.message).slice(0,8000)).catch(()=>{});throw Error('Windows 无法启动更新助手；原程序仍在运行。');}
+ await fs.appendFile(logPath+'.bootstrap.log',String(result.stdout||'')+String(result.stderr||'')).catch(()=>{});
+ if(!/AIHUB_HELPER_PID=\d+/.test(result.stdout))throw Error('Windows 未返回更新助手进程编号；原程序仍在运行。');
  const deadline=Date.now()+25000;let ready=false;
- while(Date.now()<deadline){try{if((await fs.readFile(readyPath,'utf8')).trim()==='verified'){ready=true;break;}}catch{}if(child.exitCode!==null)break;await new Promise(r=>setTimeout(r,200));}
- if(!ready){try{child.kill();}catch{}throw Error('更新助手未能启动，原程序仍在运行。请查看更新日志和 process.log。');}
- child.unref();
+ while(Date.now()<deadline){try{if((await fs.readFile(readyPath,'utf8')).trim()==='verified'){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,200));}
+ if(!ready)throw Error('更新助手未通过启动校验，原程序仍在运行。请查看更新日志。');
+ await fs.writeFile(path.join(args.dir,'apply-approved'),'confirmed',{flag:'wx',mode:0o600});
 }
 module.exports={compare,selectRelease,request,check,download,upgradeScript,launchUpgrade};
