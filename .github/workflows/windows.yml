@@ -2,7 +2,7 @@ name: Windows installer
 on:
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
@@ -14,7 +14,7 @@ jobs:
       - name: Extract versioned source
         working-directory: .
         shell: pwsh
-        run: Expand-Archive -LiteralPath AIHUB-Secure-v0.1.6-source.zip -DestinationPath build-source
+        run: Expand-Archive -LiteralPath AIHUB-Secure-v0.1.7-source.zip -DestinationPath build-source
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -41,7 +41,7 @@ jobs:
         if: always()
         timeout-minutes: 15
         shell: pwsh
-        run: ./tests/windows-installer-smoke.ps1 -Installer 'dist/AIHUB-Secure-Setup-0.1.6-x64.exe' -TestElectron
+        run: ./tests/windows-installer-smoke.ps1 -Installer 'dist/AIHUB-Secure-Setup-0.1.7-x64.exe' -TestElectron
       - name: Upload synthetic functional evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -60,3 +60,16 @@ jobs:
           path: |
             build-source/dist/AIHUB-Secure-Setup-*.exe
             build-source/dist/SHA256SUMS.txt
+      - name: Publish verified pre-release
+        if: success()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = 'v0.1.7'
+          if ((gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null) -and $LASTEXITCODE -eq 0) { throw 'Release already exists; will not overwrite assets.' }
+          $notes = Join-Path (Get-Location) 'RELEASE-NOTES.md'
+          Add-Content -LiteralPath $notes -Value ("\n验收记录：https://github.com/" + $env:GITHUB_REPOSITORY + "/actions/runs/" + $env:GITHUB_RUN_ID) -Encoding utf8
+          $source = Join-Path (Split-Path (Get-Location)) 'AIHUB-Secure-v0.1.7-source.zip'
+          gh release create $tag --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title 'AIHUB Secure v0.1.7 · 协作中心与批量任务' --notes-file $notes 'dist/AIHUB-Secure-Setup-0.1.7-x64.exe' 'dist/SHA256SUMS.txt' $source
+          if ($LASTEXITCODE -ne 0) { throw 'Release publish failed.' }
