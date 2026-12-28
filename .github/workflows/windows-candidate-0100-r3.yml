@@ -1,0 +1,65 @@
+name: Windows v0.1.10-r3 candidate acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/windows-candidate-0100-r3.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: build-source
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract versioned source
+        working-directory: .
+        shell: pwsh
+        run: Expand-Archive -LiteralPath AIHUB-Secure-v0.1.10-r3-candidate-source.zip -DestinationPath build-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install official NSIS compiler
+        shell: pwsh
+        run: |
+          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress }
+          if (-not (Test-Path $nsis)) { throw 'NSIS compiler not found' }
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run dist:win
+      - name: Run exact Win32 path regression harness
+        shell: pwsh
+        run: |
+          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          & $nsis /NOCD /INPUTCHARSET UTF8 'tests\install-paths.nsi'
+          if ($LASTEXITCODE -ne 0) { throw 'Path harness compilation failed' }
+          $check = Start-Process -FilePath (Join-Path (Get-Location) 'dist\AIHUB-Secure-PathCheck.exe') -PassThru -Wait
+          Get-Content -LiteralPath 'dist\AIHUB-Secure-PathCheck.log' -Encoding Unicode | ForEach-Object { Write-Host $_ }
+          if ($check.ExitCode -ne 0) { throw "Path regression harness failed, case exit code: $($check.ExitCode)" }
+      - name: Run installer and actual installed Electron functional smoke
+        if: always()
+        timeout-minutes: 15
+        shell: pwsh
+        run: ./tests/windows-installer-smoke.ps1 -Installer 'dist/AIHUB-Secure-Setup-0.1.10-x64.exe' -TestElectron
+      - name: Upload synthetic functional evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AIHUB-Secure-Functional-Smoke-Evidence
+          path: |
+            build-source/dist/functional-smoke/
+            build-source/dist/AIHUB-Secure-PathCheck.log
+          if-no-files-found: warn
+      - name: SHA-256
+        shell: pwsh
+        run: Get-ChildItem dist/AIHUB-Secure-Setup-*.exe | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" | Out-File -Append dist/SHA256SUMS.txt -Encoding ascii }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AIHUB-Secure-Windows-x64
+          path: |
+            build-source/dist/AIHUB-Secure-Setup-*.exe
+            build-source/dist/SHA256SUMS.txt
