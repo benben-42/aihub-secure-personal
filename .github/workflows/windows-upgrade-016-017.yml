@@ -1,4 +1,4 @@
-name: Windows in-app upgrade v0.1.6 to v0.1.7
+name: Windows independent native in-app upgrade v0.1.6 to v0.1.7
 on:
   workflow_dispatch:
   push:
@@ -39,6 +39,6 @@ jobs:
           if ($p.ExitCode -ne 0) {throw "Initial install failed: $($p.ExitCode)"}
           if ((Get-ItemProperty -LiteralPath $reg).DisplayVersion -ne '0.1.6') {throw 'Wrong initial version'}
           node windows-upgrade-016-017.cjs (Join-Path $dest 'AIHUB Secure.exe')
-          if ($LASTEXITCODE -ne 0) {throw 'Cross-version update failed'}
+          if ($LASTEXITCODE -ne 0) { Get-ItemProperty -LiteralPath $reg | Select-Object DisplayVersion,InstallLocation; Get-ChildItem -LiteralPath $env:TEMP -Directory -Filter 'aihub-update-*' | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName | Select-Object Name,Length }; throw 'Cross-version update failed' }
           $r=Get-ItemProperty -LiteralPath $reg
           if ($r.DisplayVersion -ne '0.1.7' -or $r.InstallLocation -ne $dest) {throw 'Cross-version install registry mismatch'}
