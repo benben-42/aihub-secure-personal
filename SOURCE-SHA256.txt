@@ -1,1 +1,1 @@
-6c16050f0f6b5c34bf145012c6cd626dc9febadd2cc945b02c38b4442eba4837  AIHUB-Secure-v0.1.4-source.zip
+27ebb779e8e532bcbf8594fb58eef3299ab688ab6f3002178e9dba71065cfe3c  AIHUB-Secure-v0.1.5-source.zip

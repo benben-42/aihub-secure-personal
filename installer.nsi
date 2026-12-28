@@ -7,7 +7,7 @@ Unicode True
 
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\AIHUBSecurePersonal"
 Name "AIHUB Secure"
-OutFile "dist\AIHUB-Secure-Setup-0.1.4-x64.exe"
+OutFile "dist\AIHUB-Secure-Setup-0.1.5-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\AIHUB-Secure"
 ; NSIS honors a final /D=... override before this fallback.
 InstallDirRegKey HKCU "${REGKEY}" "InstallLocation"
@@ -16,12 +16,12 @@ SetCompressor zlib
 SetOverwrite on
 ShowInstDetails show
 ShowUninstDetails show
-VIProductVersion "0.1.4.0"
+VIProductVersion "0.1.5.0"
 VIAddVersionKey /LANG=2052 "ProductName" "AIHUB Secure"
 VIAddVersionKey /LANG=2052 "CompanyName" "AIHUB Secure"
 VIAddVersionKey /LANG=2052 "FileDescription" "AIHUB Secure Installer"
-VIAddVersionKey /LANG=2052 "FileVersion" "0.1.4"
-VIAddVersionKey /LANG=2052 "ProductVersion" "0.1.4"
+VIAddVersionKey /LANG=2052 "FileVersion" "0.1.5"
+VIAddVersionKey /LANG=2052 "ProductVersion" "0.1.5"
 VIAddVersionKey /LANG=2052 "LegalCopyright" "MIT"
 
 Var CheckPath
@@ -39,7 +39,7 @@ Var InstallStage
   ReadEnvStr $DiagEnabled "AIHUB_INSTALL_DIAGNOSTICS"
   ${If} $DiagEnabled == "1"
     ClearErrors
-    FileOpen $DiagHandle "$TEMP\AIHUB-Secure-0.1.4-diagnostic.log" a
+    FileOpen $DiagHandle "$TEMP\AIHUB-Secure-0.1.5-diagnostic.log" a
     ${IfNot} ${Errors}
       FileSeek $DiagHandle 0 END
       FileWrite $DiagHandle "${message}$\r$\n"
@@ -195,7 +195,7 @@ Section "Install"
   StrCpy $InstallStage "create marker"
   FileOpen $0 "$INSTDIR\aihub-install.marker" w
   IfErrors install_failed
-  FileWrite $0 "AIHUB Secure Personal 0.1.4$\r$\n"
+  FileWrite $0 "AIHUB Secure Personal 0.1.5$\r$\n"
   FileClose $0
   IfErrors install_failed
   StrCpy $InstallStage "create shortcuts"
@@ -205,7 +205,7 @@ Section "Install"
   IfErrors install_failed
   StrCpy $InstallStage "update registry"
   WriteRegStr HKCU "${REGKEY}" "DisplayName" "AIHUB Secure"
-  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "0.1.4"
+  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "0.1.5"
   WriteRegStr HKCU "${REGKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${REGKEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegStr HKCU "${REGKEY}" "InstallLocation" "$INSTDIR"
