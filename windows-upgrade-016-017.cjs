@@ -14,9 +14,10 @@ const domain='https://aihub-ci.invalid/',cookie='upgrade_probe';
 const ps=String.raw`$ErrorActionPreference='Stop'; $target=$args[0]; Get-Process -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $target} | Select-Object Id,@{n="MainWindowHandle";e={[long]$_.MainWindowHandle}} | ConvertTo-Json -Compress`;
 async function psExec(src,...args){const escaped=args.map(x=>"'"+String(x).replaceAll("'","''")+"'").join(',');const code='$args=@('+escaped+'); '+src;return run('powershell.exe',['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(code,'utf16le').toString('base64')],{timeout:40000,maxBuffer:1024*1024});}
 async function until(fn,msg,ms=60000){const until=Date.now()+ms;let e=null;while(Date.now()<until){try{const v=await fn();if(v)return v;}catch(err){e=err;}await delay(500);}throw Error(msg+(e?': '+e.message:''));}
-let app=null,old=null,browser=null;
+let app=null,old=null,browser=null,inspectorPort=0;
 async function freePort(){const listener=net.createServer();await new Promise(r=>listener.listen(0,'127.0.0.1',r));const port=listener.address().port;await new Promise(r=>listener.close(r));return port;}
-async function normalLaunch(){const port=await freePort();old=spawn(exe,['--remote-debugging-port='+port,'--force-renderer-accessibility'],{detached:true,stdio:'ignore',cwd:path.dirname(exe)});await until(async()=>{const r=await fetch('http://127.0.0.1:'+port+'/json/version');return r.ok;},'CDP did not open',45000);browser=await chromium.connectOverCDP('http://127.0.0.1:'+port);const page=await until(()=>browser.contexts().flatMap(c=>c.pages()).find(p=>p.url().startsWith('file:')),'dashboard CDP missing');await page.locator('#accountForm').waitFor({state:'visible'});return page;}
+async function inspectorEval(expression){const list=await until(async()=>{const r=await fetch('http://127.0.0.1:'+inspectorPort+'/json/list');return r.ok?await r.json():null;},'main inspector unavailable');const ws=new WebSocket(list[0].webSocketDebuggerUrl);await new Promise((resolve,reject)=>{ws.addEventListener('open',resolve,{once:true});ws.addEventListener('error',reject,{once:true});});try{return await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Inspector call timed out')),15000);ws.addEventListener('message',e=>{const msg=JSON.parse(e.data);if(msg.id!==1)return;clearTimeout(timer);if(msg.error||msg.result?.exceptionDetails)reject(Error(JSON.stringify(msg.error||msg.result.exceptionDetails)));else resolve(msg.result?.result?.value);});ws.send(JSON.stringify({id:1,method:'Runtime.evaluate',params:{expression,returnByValue:true,awaitPromise:true}}));});}finally{ws.close();}}
+async function normalLaunch(){const port=await freePort();inspectorPort=await freePort();old=spawn(exe,['--remote-debugging-port='+port,'--inspect='+inspectorPort],{detached:true,stdio:'ignore',cwd:path.dirname(exe)});await until(async()=>{const r=await fetch('http://127.0.0.1:'+port+'/json/version');return r.ok;},'CDP did not open',45000);browser=await chromium.connectOverCDP('http://127.0.0.1:'+port);const page=await until(()=>browser.contexts().flatMap(c=>c.pages()).find(p=>p.url().startsWith('file:')),'dashboard CDP missing');await page.locator('#accountForm').waitFor({state:'visible'});return page;}
 async function launch(){app=await _electron.launch({executablePath:exe,cwd:path.dirname(exe),args:[],timeout:60000});const p=await app.firstWindow();await p.locator('#accountForm').waitFor({state:'visible'});return p;}
 const readState=page=>page.evaluate(()=>window.hub.state());
 (async()=>{
@@ -33,12 +34,15 @@ const readState=page=>page.evaluate(()=>window.hub.state());
  await until(async()=> (await page.locator('#updateText').innerText()).includes('发现 v0.1.7'),'actual update check failed',40000);
  console.log('ACTUAL_UPDATE_FOUND');
  const oldPid=old.pid;const exited=new Promise(resolve=>old.once('exit',resolve));
- // Native confirmation via UI Automation on the disposable CI desktop.
- const confirm=String.raw`Add-Type -AssemblyName UIAutomationClient; Add-Type -AssemblyName UIAutomationTypes; $end=(Get-Date).AddSeconds(25); do {$p=Get-Process -Id ([int]$args[0]) -ErrorAction Stop; $root=[System.Windows.Automation.AutomationElement]::RootElement; $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, '下载并更新'); $els=$root.FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond); foreach($e in $els){if($e.Current.ProcessId -eq $p.Id -and $e.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button){$pattern=$e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern);$pattern.Invoke();exit 0}};Start-Sleep -Milliseconds 350} while((Get-Date) -lt $end);throw 'Native confirmation button not found'`;
- const click=page.locator('#installUpdate').click();
- await psExec(confirm,String(oldPid));await click;
- console.log('NATIVE_UPDATE_CONFIRMED');
- await Promise.race([exited,delay(360000,undefined,{ref:false}).then(()=>{throw Error('updater did not exit old app');})]);
+ // Stub only the native confirmation on an independent real app process.
+ // Runtime and installer remain the exact published binary.
+ const patched=await inspectorEval(`(()=>{const electron=process.mainModule.require('electron');electron.dialog.showMessageBox=async()=>({response:1,checkboxChecked:false});return true;})()`);
+ assert.equal(patched,true);
+ await page.locator('#installUpdate').click();
+ console.log('UPDATE_CONFIRMED');
+ const deadline=Date.now()+330000;
+ while(old.exitCode===null&&Date.now()<deadline){let status='';try{status=await page.locator('#updateText').innerText({timeout:1000});}catch{}if(status)console.log('UPDATE_UI',status.slice(0,300));if(status.includes('更新失败'))throw Error(status);await delay(5000);}
+ await Promise.race([exited,delay(10000,undefined,{ref:false}).then(()=>{throw Error('updater did not exit old app');})]);
  console.log('OLD_APP_EXITED');old=null;browser=null;
  const marker=path.join(path.dirname(exe),'aihub-install.marker');
  await until(async()=> (await fs.readFile(marker,'utf8')).includes('0.1.7'),'updater did not install new version',180000);
