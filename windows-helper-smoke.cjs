@@ -24,7 +24,7 @@ async function ps(src){return run('powershell.exe',['-NoProfile','-NonInteractiv
  const sha256=await hash(file);
  const childPid=app.process().pid;
  console.log('HELPER_START',childPid,sha256);
- await U.launchUpgrade({dir:temp,file,sha256,exe,pid:childPid,logPath:log});console.log('HELPER_READY');
+ const script=U.upgradeScript({dir:temp,file,sha256,exe,pid:childPid,logPath:log,readyPath:path.join(temp,'ready')});await ps('[void][ScriptBlock]::Create('+psQuote(script)+'); Write-Output PARSE_OK').then(r=>console.log(r.stdout));await U.launchUpgrade({dir:temp,file,sha256,exe,pid:childPid,logPath:log});console.log('HELPER_READY');
  await app.close();app=null;
  await until(async()=> (await fs.readFile(log,'utf8')).includes('update complete'),'helper did not complete',180000);
  console.log('HELPER_LOG',await fs.readFile(log,'utf8'));
@@ -40,4 +40,4 @@ async function ps(src){return run('powershell.exe',['-NoProfile','-NonInteractiv
  const st=await p2.evaluate(()=>window.hub.state());assert.ok(st.accounts.some(x=>x.id===a.id));assert.ok(st.tasks.some(x=>x.title==='CI helper task'));assert.equal(await p2.locator('html').getAttribute('data-theme'),'dark');
  const cookies=await app.evaluate(async({session},p)=>(await session.fromPartition('persist:aihub-secure-'+p.id).cookies.get({url:p.url,name:p.name})).map(c=>c.value),{id:a.id,url:domain,name});assert.deepEqual(cookies,['verified-before']);
  console.log('CANDIDATE_HELPER_REAL_UPGRADE_OK v0.1.7 -> v0.1.8; separately invoked production helper, not end-to-end update button');
-})().catch(async e=>{console.error(String(e.stack||e));try{console.log('HELPER_DIAGNOSTIC',await fs.readFile(log,'utf8'));console.log('HELPER_PROCESS_DIAGNOSTIC',await fs.readFile(log+'.process.log','utf8'));}catch{}process.exitCode=1;}).finally(async()=>{if(app)try{await app.close();}catch{}});
+})().catch(async e=>{console.error(String(e.stack||e));for(const name of [log,log+'.process.log']){try{console.log('HELPER_DIAGNOSTIC '+name,await fs.readFile(name,'utf8'));}catch(err){console.log('HELPER_DIAGNOSTIC_MISSING',name,err.code);}}process.exitCode=1;}).finally(async()=>{if(app)try{await app.close();}catch{}});
