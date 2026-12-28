@@ -25,3 +25,6 @@
 
 
 证据：v0.1.9 42 项单测、Windows 安装实际界面 13 项阶段通过 https://github.com/benben-42/aihub-secure-personal/actions/runs/52346947989 。v0.1.10 新增本地代理实际端口检测、七个社交平台以及批量创建账号，45 项本地单测通过，真机待验收。独立升级助手 52348922400 未完成启动，需复测避免错误宣称已修复。
+
+
+2026-12-29：独立 Windows 更新助手（.NET SHA256、双阶段握手）已完成 v0.1.7 → v0.1.8 真实覆盖、启动、登录探针及数据保留，验收 https://github.com/benben-42/aihub-secure-personal/actions/runs/52354010250 。完整应用内按钮路径另测。v0.1.11 新增 9 个本地只读 MCP 工具（账号、台账、额度、流程、群组/技能/笔记目录、摘要和单任务）；小红书官方重定向核实 https://www.rednote.com/aboutrednote 。尚未验证真实 Muse 登录后的额度，不宣称已完成。
