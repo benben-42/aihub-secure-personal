@@ -93,14 +93,14 @@ async function launchUpgrade(args){
  const readyPath=path.join(args.dir,'ready');const logPath=args.logPath||path.join(args.dir,'update.log');
  const script=upgradeScript({...args,readyPath,logPath});
  const shell=path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
- const fd=openSync(logPath,'a');let child;
+ const fd=openSync(logPath+'.process.log','a');let child;
  try{child=spawn(shell,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{cwd:args.dir,detached:true,windowsHide:true,stdio:['ignore',fd,fd]});}finally{closeSync(fd);}
  await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject);});
  // Spawn is not success: require a verified handoff from the helper before
  // the running app exits; a broken PowerShell startup must leave it usable.
  const deadline=Date.now()+25000;let ready=false;
  while(Date.now()<deadline){try{if((await fs.readFile(readyPath,'utf8')).trim()==='verified'){ready=true;break;}}catch{}if(child.exitCode!==null)break;await new Promise(r=>setTimeout(r,200));}
- if(!ready){try{child.kill();}catch{}throw Error('更新助手未能启动，原程序仍在运行。请查看更新日志。');}
+ if(!ready){try{child.kill();}catch{}throw Error('更新助手未能启动，原程序仍在运行。请查看更新日志和 process.log。');}
  child.unref();
 }
 module.exports={compare,selectRelease,request,check,download,upgradeScript,launchUpgrade};
