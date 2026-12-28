@@ -14,7 +14,7 @@ jobs:
       - name: Extract versioned source
         working-directory: .
         shell: pwsh
-        run: Expand-Archive -LiteralPath AIHUB-Secure-v0.1.4-source.zip -DestinationPath build-source
+        run: Expand-Archive -LiteralPath AIHUB-Secure-v0.1.5-source.zip -DestinationPath build-source
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -41,7 +41,7 @@ jobs:
         if: always()
         timeout-minutes: 15
         shell: pwsh
-        run: ./tests/windows-installer-smoke.ps1 -Installer 'dist/AIHUB-Secure-Setup-0.1.4-x64.exe' -TestElectron
+        run: ./tests/windows-installer-smoke.ps1 -Installer 'dist/AIHUB-Secure-Setup-0.1.5-x64.exe' -TestElectron
       - name: Upload synthetic functional evidence
         if: always()
         uses: actions/upload-artifact@v4
